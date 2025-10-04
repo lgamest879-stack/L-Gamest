@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>L Gamest — Lunar Landing Thermal Simulator</title>
+  <style>
+    :root{--bg:#0b1020;--panel:#0f1724;--accent:#6ee7b7;--muted:#94a3b8;--danger:#fb7185}
+    body{margin:0;font-family:Inter, system-ui, -apple-system, Arial;background:linear-gradient(180deg,#051025 0%, #07102a 100%);color:#dbeafe}
+    header{padding:18px 22px;display:flex;align-items:center;gap:14px}
+    .brand{font-weight:700;font-size:20px}
+    .slogan{font-size:12px;color:var(--muted)}
+    .wrap{display:grid;grid-template-columns:360px 1fr;gap:14px;padding:14px}
+    .panel{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:12px;border-radius:10px;box-shadow:0 6px 20px rgba(2,6,23,0.6)}
+    .controls h3{margin:6px 0 10px 0;font-size:14px}
+    label{display:block;font-size:12px;color:var(--muted);margin-top:8px}
+    input[type=range]{width:100%}
+    .row{display:flex;gap:8px;align-items:center}
+    .btn{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px 10px;border-radius:8px;color:#dff;cursor:pointer}
+    .btn.warn{border-color:var(--danger)}
+    .status{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+    .gauge{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px}
+    .gauge h4{margin:0;font-size:12px;color:var(--muted)}
+    .value{font-size:20px;margin-top:6px}
+    .graphWrap{padding:10px}
+    canvas{width:100%;height:260px;background:linear-gradient(180deg,#04121b,#02101a);display:block;border-radius:8px}
+    .log{height:160px;overflow:auto;background:#061323;border-radius:8px;padding:8px;font-size:12px;color:#bfe7d9}
+    footer{padding:10px 18px;color:var(--muted);font-size:12px}
+    .small{font-size:11px;color:var(--muted)}
+    .topline{display:flex;justify-content:space-between;align-items:center}
+    .controls .group{margin-bottom:10px}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <div class="brand">L Gamest</div>
+      <div class="slogan">Lunar Landing — Thermal Systems Trainer</div>
+    </div>
+    <div style="flex:1"></div>
+    <div class="small">Mode: Crew training · Version: 1.0</div>
+  </header>
+
+  <div class="wrap">
+    <aside class="panel controls" style="height:760px;overflow:auto">
+      <div class="topline">
+        <div><strong>Controls</strong></div>
+        <div class="small">Use to practice procedures</div>
+      </div>
+
+      <div class="group">
+        <h3>Thermal Actuators</h3>
+        <label>Heater power (%) <span id="heaterPctLabel">50</span></label>
+        <input id="heaterPct" type="range" min="0" max="100" value="50">
+
+        <label>Radiator angle (°) <span id="radAngLabel">45</span></label>
+        <input id="radAng" type="range" min="0" max="90" value="45">
+
+        <label>Coolant pump RPM <span id="pumpLabel">3000</span></label>
+        <input id="pumpRpm" type="range" min="0" max="5000" value="3000">
+
+        <label>Pressure relief valve (open)</label>
+        <div class="row"><input id="valveOpen" type="checkbox" checked> <div class="small">Toggle to vent partial atmosphere</div></div>
+      </div>
+
+      <div class="group">
+        <h3>Environmental</h3>
+        <label>Altitude (m) <span id="altLabel">100</span></label>
+        <input id="alt" type="range" min="0" max="200000" value="100">
+
+        <label>Solar flux (kW/m²) <span id="fluxLabel">1.3</span></label>
+        <input id="flux" type="range" min="0" max="3" step="0.01" value="1.3">
+
+        <label>Heat leak (W) <span id="leakLabel">5</span></label>
+        <input id="leak" type="range" min="0" max="200" value="5">
+      </div>
+
+      <div class="group">
+        <h3>Scenarios</h3>
+        <div class="row" style="margin-bottom:8px"><button class="btn" id="nominalBtn">Nominal</button><button class="btn" id="coldBtn">Cold Start</button><button class="btn" id="hotBtn">Hot Start</button></div>
+        <div class="row"><button class="btn" id="leakBtn">Introduce Leak</button><button class="btn warn" id="panicBtn">Emergency Cooldown</button></div>
+      </div>
+
+      <div class="group">
+        <h3>Run</h3>
+        <div class="row" style="margin-top:6px"><button class="btn" id="startBtn">Start</button><button class="btn" id="pauseBtn">Pause</button><button class="btn" id="resetBtn">Reset</button></div>
+        <label style="margin-top:10px">Simulation speed <span id="speedLabel">1x</span></label>
+        <input id="simSpeed" type="range" min="0.1" max="5" step="0.1" value="1">
+      </div>
+
+      <div class="group">
+        <h3>Guidance</h3>
+        <div class="small">Objectives:</div>
+        <ol style="padding-left:18px; font-size:13px">
+          <li>Keep internal temp 20–26 °C</li>
+          <li>Maintain pressure 0.7–1.1 atm</li>
+          <li>Avoid radiator saturation (angle adjust)</li>
+          <li>Manage power budget (heater & pump)</li>
+        </ol>
+      </div>
+
+      <div class="group">
+        <h3>Saved states</h3>
+        <div class="row"><button class="btn" id="saveState">Save</button><button class="btn" id="loadState">Load</button></div>
+        <div class="small" id="savedNote">No saved state</div>
+      </div>
+
+      <div class="group small">
+        <div>Made by L Gamest — training tech for SpaceIL crews.</div>
+      </div>
+    </aside>
+
+    <main>
+      <section class="panel" style="margin-bottom:12px">
+        <div class="topline">
+          <div><strong>Telemetry & Status</strong></div>
+          <div class="small">Realtime simulation</div>
+        </div>
+
+        <div class="status" style="margin-top:12px">
+          <div class="gauge">
+            <h4>Internal Temperature</h4>
+            <div class="value" id="tempVal">-- °C</div>
+            <div class="small">Target 20–26 °C</div>
+          </div>
+          <div class="gauge">
+            <h4>Cabin Pressure</h4>
+            <div class="value" id="presVal">-- kPa</div>
+            <div class="small">Target 70–110 kPa</div>
+          </div>
+          <div class="gauge">
+            <h4>Coolant Temp</h4>
+            <div class="value" id="coolVal">-- °C</div>
+            <div class="small">Radiator-facing loop</div>
+          </div>
+          <div class="gauge">
+            <h4>Power Consumption</h4>
+            <div class="value" id="powerVal">-- W</div>
+            <div class="small">Heaters + Pump</div>
+          </div>
+        </div>
+
+        <div class="graphWrap" style="margin-top:12px">
+          <canvas id="telemetryChart" width="1200" height="260"></canvas>
+        </div>
+      </section>
+
+      <section class="panel" style="margin-bottom:12px">
+        <div class="topline"><strong>Controls log</strong><div class="small">Events & alarms</div></div>
+        <div class="log" id="log"></div>
+      </section>
+
+      <section class="panel">
+        <div class="topline"><strong>Procedure practice</strong><div class="small">Follow the checklist below during scenarios</div></div>
+        <ol style="padding-left:18px;margin-top:10px">
+          <li>Assess telemetry (temp, pressure, power)</li>
+          <li>Adjust radiator angle to dump heat if coolant > 40°C</li>
+          <li>Reduce heater power or cycle heaters if temp above target</li>
+          <li>If pressure rises above limit: open relief valve and investigate leak</li>
+          <li>For emergency cooldown: reduce heater, max pump, open radiator</li>
+        </ol>
+      </section>
+
+    </main>
+  </div>
+
+  <footer>
+    L Gamest — Lunar Landing Thermal Trainer · Run this file locally in a modern browser. Designed for crew drills and operator familiarization.
+  </footer>
+
+  <script>
+    // Simple thermal simulation engine (educational/training only)
+    // State variables (SI): temperatures in °C, pressure in kPa, power in W
+
+    const state = {
+      internalTemp: 22.0,
+      cabinPressure: 100.0, // kPa (1 atm = 101.325 kPa)
+      coolantTemp: 18.0,
+      heaterPowerPct: 50,
+      radiatorAngle: 45,
+      pumpRpm: 3000,
+      solarFlux: 1.3, // kW/m2 equivalent
+      heatLeak: 5,
+      altitude: 100,
+      valveOpen: true
+    };
+
+    // Simulation parameters
+    const massInternal = 200; // kg equivalent thermal mass
+    const massCoolant = 50; // kg thermal mass
+    const heatCapacity = 1000; // J/kgK (effective combined)
+    const pumpPowerPerRpm = 0.05; // W per RPM (toy model)
+    const heaterMaxW = 2000; // W maximum heater capacity
+    const radiatorArea = 4.0; // m2
+    const emissivity = 0.85;
+    const stefan = 5.670374419e-8;
+
+    let sim = {
+      running: false,
+      lastTs: null,
+      speed: 1.0,
+      history: []
+    };
+
+    // DOM hooks
+    const heaterPct = document.getElementById('heaterPct');
+    const heaterPctLabel = document.getElementById('heaterPctLabel');
+    const radAng = document.getElementById('radAng');
+    const radAngLabel = document.getElementById('radAngLabel');
+    const pumpRpm = document.getElementById('pumpRpm');
+    const pumpLabel = document.getElementById('pumpLabel');
+    const valveOpen = document.getElementById('valveOpen');
+    const alt = document.getElementById('alt');
+    const altLabel = document.getElementById('altLabel');
+    const flux = document.getElementById('flux');
+    const fluxLabel = document.getElementById('fluxLabel');
+    const leak = document.getElementById('leak');
+    const leakLabel = document.getElementById('leakLabel');
+
+    const startBtn = document.getElementById('startBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const simSpeed = document.getElementById('simSpeed');
+    const speedLabel = document.getElementById('speedLabel');
+
+    const tempVal = document.getElementById('tempVal');
+    const presVal = document.getElementById('presVal');
+    const coolVal = document.getElementById('coolVal');
+    const powerVal = document.getElementById('powerVal');
+    const logEl = document.getElementById('log');
+
+    const telemetryCanvas = document.getElementById('telemetryChart');
+    const ctx = telemetryCanvas.getContext('2d');
+
+    // UI sync
+    function syncUI(){
+      heaterPctLabel.textContent = state.heaterPowerPct;
+      radAngLabel.textContent = state.radiatorAngle;
+      pumpLabel.textContent = state.pumpRpm;
+      altLabel.textContent = Math.round(state.altitude);
+      fluxLabel.textContent = Number(state.solarFlux).toFixed(2);
+      leakLabel.textContent = Math.round(state.heatLeak);
+      speedLabel.textContent = sim.speed.toFixed(1) + 'x';
+    }
+
+    heaterPct.addEventListener('input', e=>{ state.heaterPowerPct = Number(e.target.value); syncUI(); log('Heater set to '+state.heaterPowerPct+'%'); });
+    radAng.addEventListener('input', e=>{ state.radiatorAngle = Number(e.target.value); syncUI(); });
+    pumpRpm.addEventListener('input', e=>{ state.pumpRpm = Number(e.target.value); syncUI(); });
+    valveOpen.addEventListener('change', e=>{ state.valveOpen = e.target.checked; log('Relief valve '+(state.valveOpen? 'OPEN':'CLOSED')); });
+    alt.addEventListener('input', e=>{ state.altitude = Number(e.target.value); syncUI(); });
+    flux.addEventListener('input', e=>{ state.solarFlux = Number(e.target.value); syncUI(); });
+    leak.addEventListener('input', e=>{ state.heatLeak = Number(e.target.value); syncUI(); });
+
+    document.getElementById('nominalBtn').addEventListener('click', ()=>{ setScenario('nominal'); });
+    document.getElementById('coldBtn').addEventListener('click', ()=>{ setScenario('cold'); });
+    document.getElementById('hotBtn').addEventListener('click', ()=>{ setScenario('hot'); });
+    document.getElementById('leakBtn').addEventListener('click', ()=>{ setScenario('leak'); });
+    document.getElementById('panicBtn').addEventListener('click', ()=>{ emergencyCooldown(); });
+
+    startBtn.addEventListener('click', ()=>{ sim.running = true; sim.lastTs = performance.now(); log('Simulation started'); loop(); });
+    pauseBtn.addEventListener('click', ()=>{ sim.running = false; log('Simulation paused'); });
+    resetBtn.addEventListener('click', ()=>{ resetSim(); log('Simulation reset'); });
+    simSpeed.addEventListener('input', e=>{ sim.speed = Number(e.target.value); syncUI(); });
+
+    document.getElementById('saveState').addEventListener('click', ()=>{ localStorage.setItem('lg_state', JSON.stringify(state)); document.getElementById('savedNote').textContent = 'State saved'; log('State saved locally'); });
+    document.getElementById('loadState').addEventListener('click', ()=>{ const s = localStorage.getItem('lg_state'); if(s){ const o = JSON.parse(s); Object.assign(state,o); syncUI(); log('State loaded'); } else { log('No saved state'); } });
+
+    function setScenario(name){
+      if(name==='nominal'){
+        state.internalTemp = 22; state.cabinPressure = 100; state.coolantTemp = 18; state.heaterPowerPct = 50; state.radiatorAngle = 45; state.pumpRpm = 3000; state.heatLeak = 5; state.solarFlux = 1.3; log('Scenario: Nominal');
+      } else if(name==='cold'){
+        state.internalTemp = 2; state.cabinPressure = 100; state.coolantTemp = -10; state.heaterPowerPct = 100; state.radiatorAngle = 10; state.pumpRpm = 2000; state.heatLeak = 2; log('Scenario: Cold Start');
+      } else if(name==='hot'){
+        state.internalTemp = 40; state.cabinPressure = 110; state.coolantTemp = 55; state.heaterPowerPct = 10; state.radiatorAngle = 80; state.pumpRpm = 4500; state.heatLeak = 30; log('Scenario: Hot Start');
+      } else if(name==='leak'){
+        state.internalTemp += 1; state.cabinPressure -= 15; state.heatLeak += 40; log('Scenario: Sudden leak simulated');
+      }
+      syncUI();
+    }
+
+    function emergencyCooldown(){
+      state.heaterPowerPct = 0;
+      state.pumpRpm = 5000;
+      state.radiatorAngle = 90;
+      syncUI();
+      log('Emergency cooldown executed — open radiator, max pump, heaters off');
+    }
+
+    function resetSim(){
+      state.internalTemp = 22; state.cabinPressure = 100; state.coolantTemp = 18; state.heaterPowerPct = 50; state.radiatorAngle = 45; state.pumpRpm = 3000; state.heatLeak = 5; state.solarFlux = 1.3; state.altitude = 100; state.valveOpen = true; sim.history = []; syncUI(); draw();
+    }
+
+    function log(msg){
+      const t = new Date().toISOString().slice(11,23);
+      logEl.innerHTML = `<div>[${t}] ${msg}</div>` + logEl.innerHTML;
+    }
+
+    // Simple atmosphere model vs altitude (kPa)
+    function atmPressureAtAltitude(m){
+      // scale height approx 8000 m; surface 101.325 kPa
+      const p = 101.325 * Math.exp(-m/8000);
+      return p;
+    }
+
+    // Radiative heat dump approximated by Stefan-Boltzmann enhanced by radiator area & angle
+    function radiatorHeatDump(coolantTempK, radAngle, solarFluxKWm2){
+      // effective view depends on angle (cosine) and solar loading
+      const angleFactor = Math.cos(radAngle * Math.PI/180);
+      const effectiveTemp = coolantTempK; // radiator temp ~ coolant for this model
+      // net radiative power: A * e * sigma * (T^4 - Tspace^4)  -> Tspace ~ 3K
+      const p_rad = radiatorArea * emissivity * stefan * (Math.pow(effectiveTemp,4) - Math.pow(3,4));
+      // solar incident heating (if radiator faces sun) adds to coolant when angle faces sun
+      const p_solar = Math.max(0, solarFluxKWm2) * 1000 * radiatorArea * Math.max(0,angleFactor);
+      return p_rad - p_solar; // positive means cooling power (W)
+    }
+
+    function step(dt){
+      // dt in seconds
+      // heater power
+      const heaterW = heaterMaxW * (state.heaterPowerPct/100);
+      const pumpW = state.pumpRpm * pumpPowerPerRpm;
+      const internalHeatGain = state.heatLeak + heaterW + (state.solarFlux*1000*0.5); // solar incidental to internal
+
+      // coolant loop: pump transfers heat from internal to radiator
+      // assume circulation efficiency depends on rpm
+      const circEff = Math.min(1, state.pumpRpm/4000);
+      const transferW = circEff * Math.max(0, state.internalTemp - state.coolantTemp) * 10; // toy coupling
+
+      // radiator dump
+      const coolantK = state.coolantTemp + 273.15;
+      const radDump = radiatorHeatDump(coolantK, state.radiatorAngle, state.solarFlux);
+
+      // Update coolant temperature
+      const coolantEnergyChange = (transferW - radDump - pumpW) * dt; // W * s = J
+      const coolantDeltaT = coolantEnergyChange / (massCoolant * heatCapacity);
+      state.coolantTemp += coolantDeltaT;
+
+      // Internal temp update: gains minus transfer to coolant
+      const internalEnergyChange = (internalHeatGain - transferW) * dt;
+      const internalDeltaT = internalEnergyChange / (massInternal * heatCapacity);
+      state.internalTemp += internalDeltaT;
+
+      // Pressure model: pressure rises slightly with temperature and leaks/valve
+      const baseP = atmPressureAtAltitude(state.altitude);
+      // cabin sealed: roughly proportional to internal temp (ideal gas, but mass change when valve open or leak)
+      const tempFactor = (state.internalTemp + 273.15) / 295.15; // relative to 22°C
+      let newPressure = baseP * tempFactor;
+      // leaks reduce pressure
+      if(!state.valveOpen) newPressure -= Math.min(20, state.heatLeak*0.2);
+      // abrupt leak effects
+      if(state.heatLeak > 100) newPressure -= Math.min(50, (state.heatLeak-100)*0.5);
+      state.cabinPressure = Math.max(0, newPressure);
+
+      // Record power
+      state.totalPower = Math.round(heaterW + pumpW + 50); // +50 for baseline
+
+      // Logging alarms
+      if(state.internalTemp > 30) { log('ALARM: Internal temperature > 30°C'); }
+      if(state.internalTemp < 5) { log('Warning: Internal temperature < 5°C'); }
+      if(state.cabinPressure < 60) { log('ALARM: Cabin pressure low'); }
+      if(state.totalPower > 2500) { log('Warning: High power draw'); }
+
+      // store history
+      sim.history.push({t:Date.now(), temp:state.internalTemp, cool:state.coolantTemp, pres:state.cabinPressure, power:state.totalPower});
+      if(sim.history.length > 1000) sim.history.shift();
+
+      // update UI
+      tempVal.textContent = state.internalTemp.toFixed(1) + ' °C';
+      presVal.textContent = state.cabinPressure.toFixed(1) + ' kPa';
+      coolVal.textContent = state.coolantTemp.toFixed(1) + ' °C';
+      powerVal.textContent = state.totalPower + ' W';
+    }
+
+    function draw(){
+      // Clear
+      ctx.clearRect(0,0,telemetryCanvas.width, telemetryCanvas.height);
+      // background gradient
+      const g = ctx.createLinearGradient(0,0,0,telemetryCanvas.height);
+      g.addColorStop(0,'#05202a'); g.addColorStop(1,'#021017');
+      ctx.fillStyle = g; ctx.fillRect(0,0,telemetryCanvas.width, telemetryCanvas.height);
+
+      // draw series: temp, coolant, pressure (scaled)
+      const h = telemetryCanvas.height; const w = telemetryCanvas.width;
+      const hist = sim.history.slice(-200);
+      if(hist.length < 2) return;
+
+      // compute ranges
+      const temps = hist.map(x=>x.temp);
+      const cools = hist.map(x=>x.cool);
+      const presses = hist.map(x=>x.pres);
+      const powers = hist.map(x=>x.power);
+      const allVals = temps.concat(cools).concat(presses.map(p=> (p-20)/2 )).concat(powers.map(p=> (p/50)));
+      const minV = Math.min(...allVals)-2; const maxV = Math.max(...allVals)+2;
+
+      function plotSeries(values, color, scale=1, transform=(v)=>v){
+        ctx.beginPath();
+        for(let i=0;i<values.length;i++){
+          const v = transform(values[i]);
+          const x = (i/(values.length-1))*(w-40)+20;
+          const y = h - 20 - ((v - minV)/(maxV - minV))*(h-40);
+          if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+        }
+        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+      }
+
+      // temperature (red-ish)
+      plotSeries(temps,'#ff8a65',1,v=>v);
+      // coolant (cyan)
+      plotSeries(cools,'#65f0ff',1,v=>v);
+      // pressure (greenish), normalized
+      plotSeries(presses,'#a3ff8a',1,v=> (v-20)/2 );
+
+      // legend
+      ctx.fillStyle = '#dbeafe'; ctx.font = '12px Arial'; ctx.fillText('Internal Temp (°C)', 24,14);
+      ctx.fillStyle = '#dbeafe'; ctx.fillText('Coolant Temp (°C)', 220,14);
+      ctx.fillStyle = '#dbeafe'; ctx.fillText('Cabin Pressure (kPa)', 460,14);
+    }
+
+    function loop(ts){
+      if(!sim.running) return;
+      if(!sim.lastTs) sim.lastTs = ts || performance.now();
+      const now = ts || performance.now();
+      let dt = (now - sim.lastTs)/1000 * sim.speed; // seconds adjusted by sim speed
+      // clamp dt
+      if(dt > 1) dt = 1;
+      // run multiple small steps if dt big
+      const steps = Math.max(1, Math.round(dt/0.2));
+      for(let i=0;i<steps;i++) step(dt/steps);
+      draw();
+      sim.lastTs = now;
+      requestAnimationFrame(loop);
+    }
+
+    // initialize
+    syncUI(); draw();
+
+    // small startup logs
+    log('L Gamest thermal trainer ready');
+    log('Load scenario or press Start');
+  </script>
+</body>
+</html>
